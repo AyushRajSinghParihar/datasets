@@ -884,6 +884,48 @@ def test_iterable_dataset_vs_dataset_map(batched, batch_size, input_columns, rem
     assert all(x == y for x, y in zip(*r))
 
 
+def _unique_text_batch(format_type, batch):
+    if format_type == "arrow":
+        return pa.table({"text": batch["text"].unique()})
+    if format_type == "pandas":
+        return pd.DataFrame({"text": batch["text"].unique()})
+    return batch.unique(subset=["text"], maintain_order=True)
+
+
+@pytest.mark.parametrize("batch_size", [None, 0])
+@pytest.mark.parametrize(
+    "format_type",
+    [
+        "arrow",
+        "pandas",
+        pytest.param(
+            "polars",
+            marks=pytest.mark.skipif(not config.POLARS_AVAILABLE, reason="test requires polars"),
+        ),
+    ],
+)
+def test_iterable_dataset_table_format_batched_map_and_filter_batch_size_none(format_type, batch_size):
+    # Regression test for https://github.com/huggingface/datasets/issues/9367
+    # batched=True with batch_size=None should pass the whole dataset as one batch,
+    # matching batch_size=0 and the documented map() behavior.
+    ds = IterableDataset.from_generator(lambda: ({"text": x} for x in ["cat", "dog", "cat", "cat"])).with_format(
+        format_type
+    )
+
+    mapped = ds.map(lambda batch: _unique_text_batch(format_type, batch), batched=True, batch_size=batch_size)
+    assert [row["text"] for row in mapped.with_format(None)] == ["cat", "dog"]
+
+    seen_batch_sizes = []
+
+    def keep_all(batch):
+        seen_batch_sizes.append(len(batch))
+        return [True] * len(batch)
+
+    filtered = list(ds.filter(keep_all, batched=True, batch_size=batch_size).with_format(None))
+    assert seen_batch_sizes == [4]
+    assert [row["text"] for row in filtered] == ["cat", "dog", "cat", "cat"]
+
+
 def test_iterable_dataset_map_batched_shrink_without_all_columns_raises():
     # A batched function that shrinks the batch but does not re-emit every retained input column
     # used to silently produce misaligned/truncated rows instead of raising.

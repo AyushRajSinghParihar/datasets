@@ -510,7 +510,7 @@ class RebatchedArrowExamplesIterable(_BaseExamplesIterable):
     def __init__(
         self,
         ex_iterable: _BaseExamplesIterable,
-        batch_size: int,
+        batch_size: Optional[int],
         drop_last_batch: bool = False,
         force_convert_to_arrow: bool = False,
     ):
@@ -558,7 +558,7 @@ class RebatchedArrowExamplesIterable(_BaseExamplesIterable):
             raise RuntimeError(
                 "_iter_arrow is not available in RebatchedArrowExamplesIterable, use an examples iterable that implements _iter_arrow() or pass force_convert_to_arrow=True"
             )
-        if self.batch_size <= 0:
+        if self.batch_size is None or self.batch_size <= 0:
             if self._state_dict and self._state_dict["batch_idx"] > 0:
                 return
             all_pa_table = pa.concat_tables([pa_table for _, pa_table in iterator])
@@ -3939,7 +3939,8 @@ class IterableDataset(DatasetInfoMixin):
             )
             ex_iterable = RebatchedArrowExamplesIterable(
                 ex_iterable,
-                batch_size=batch_size if batched and batch_size is not None else 1,
+                # batch_size=None or <=0 means the whole dataset as one batch, same as batch_size=0
+                batch_size=(0 if batch_size is None else batch_size) if batched else 1,
                 drop_last_batch=drop_last_batch,
                 force_convert_to_arrow=True,
             )
@@ -4053,7 +4054,8 @@ class IterableDataset(DatasetInfoMixin):
             )
             ex_iterable = RebatchedArrowExamplesIterable(
                 ex_iterable,
-                batch_size=batch_size if batched and batch_size is not None else 1,
+                # batch_size=None or <=0 means the whole dataset as one batch, same as batch_size=0
+                batch_size=(0 if batch_size is None else batch_size) if batched else 1,
                 force_convert_to_arrow=True,
             )
         elif self._info.features or self._formatting:
